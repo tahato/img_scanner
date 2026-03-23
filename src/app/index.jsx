@@ -56,46 +56,51 @@ export default function HomeScreen() {
   }, []);
 
   const buildPdfFromImages = async (images) => {
-    const pages = images
-      .map(
-        (uri) => `
-          <section class="page">
-            <img src="${uri}" alt="scan" />
-          </section>
-        `,
-      )
-      .join("");
+    const pages = await Promise.all(
+      images.map(async (uri) => {
+        const base64 = await FileSystem.readAsStringAsync(uri, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+
+        return `
+        <section class="page">
+          <img src="data:image/jpeg;base64,${base64}" />
+        </section>
+      `;
+      }),
+    );
 
     const html = `
-      <html>
-        <head>
-          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-          <style>
-            * { box-sizing: border-box; }
-            body { margin: 0; font-family: Arial, sans-serif; background: #ffffff; }
-            .page {
-              width: 100%;
-              min-height: 100vh;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              page-break-after: always;
-              padding: 20px;
-              background: #ffffff;
-            }
-            .page:last-child { page-break-after: auto; }
-            img {
-              max-width: 100%;
-              max-height: 96vh;
-              object-fit: contain;
-            }
-          </style>
-        </head>
-        <body>${pages}</body>
-      </html>
-    `;
+    <html>
+      <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <style>
+          * { box-sizing: border-box; }
+          body { margin: 0; font-family: Arial, sans-serif; background: #ffffff; }
+          .page {
+            width: 100%;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            page-break-after: always;
+            padding: 20px;
+            background: #ffffff;
+          }
+          .page:last-child { page-break-after: auto; }
+          img {
+            max-width: 100%;
+            max-height: 96vh;
+            object-fit: contain;
+          }
+        </style>
+      </head>
+      <body>${pages.join("")}</body>
+    </html>
+  `;
 
     const { uri } = await Print.printToFileAsync({ html });
+
     const scansDir = `${FileSystem.documentDirectory}scans`;
     const scansDirInfo = await FileSystem.getInfoAsync(scansDir);
 
@@ -105,6 +110,7 @@ export default function HomeScreen() {
 
     const outputUri = `${scansDir}/scan-${Date.now()}.pdf`;
     await FileSystem.copyAsync({ from: uri, to: outputUri });
+
     return outputUri;
   };
 
