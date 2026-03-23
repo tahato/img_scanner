@@ -189,6 +189,17 @@ export default function HomeScreen() {
     await Sharing.shareAsync(pdfUri);
   };
 
+  const deletePdf = async (uri) => {
+    try {
+      await FileSystem.deleteAsync(uri, { idempotent: true });
+      setScannedPdfs((prev) => prev.filter((u) => u !== uri));
+      if (pdfUri === uri) setPdfUri(null);
+    } catch (error) {
+      console.error("Delete failed:", error);
+      Alert.alert("Delete failed", "Could not delete this file.");
+    }
+  };
+
   const openPdf = async (uri) => {
     try {
       setPdfUri(uri);
@@ -236,21 +247,44 @@ export default function HomeScreen() {
             ) : (
               <ScrollView className="flex-1">
                 {scannedPdfs.map((uri) => (
-                  <Pressable
+                  <View
                     key={uri}
-                    className="mb-2 rounded-lg border border-[#2b3b63] bg-[#0f1729] p-3"
-                    onPress={() => openPdf(uri)}
+                    className="mb-2 flex-row items-center rounded-lg border border-[#2b3b63] bg-[#0f1729]"
                   >
-                    <Text className="text-[#dbe5ff]" numberOfLines={1}>
-                      {uri.split("/").pop()}
-                    </Text>
-                    <Text
-                      className="text-[#8da2d6] text-xs mt-1"
-                      numberOfLines={1}
+                    <Pressable
+                      className="flex-1 p-3"
+                      onPress={() => openPdf(uri)}
                     >
-                      {uri}
-                    </Text>
-                  </Pressable>
+                      <Text className="text-[#dbe5ff]" numberOfLines={1}>
+                        {uri.split("/").pop()}
+                      </Text>
+                      <Text
+                        className="text-[#8da2d6] text-xs mt-1"
+                        numberOfLines={1}
+                      >
+                        {uri}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      className="px-4 py-3 items-center justify-center"
+                      onPress={() =>
+                        Alert.alert(
+                          "Delete PDF",
+                          "Are you sure you want to delete this file?",
+                          [
+                            { text: "Cancel", style: "cancel" },
+                            {
+                              text: "Delete",
+                              style: "destructive",
+                              onPress: () => deletePdf(uri),
+                            },
+                          ],
+                        )
+                      }
+                    >
+                      <Text className="text-red-400 text-lg">🗑</Text>
+                    </Pressable>
+                  </View>
                 ))}
               </ScrollView>
             )}
