@@ -1,5 +1,6 @@
 import Constants from "expo-constants";
 import * as FileSystem from "expo-file-system/legacy";
+import * as IntentLauncher from "expo-intent-launcher";
 import { Image } from "expo-image";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
@@ -8,11 +9,13 @@ import {
   Alert,
   Button,
   Linking,
+  Modal,
   Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
   Text,
+  TextInput,
   View,
 } from "react-native";
 
@@ -21,6 +24,8 @@ export default function HomeScreen() {
   const [pdfUri, setPdfUri] = useState(null);
   const [isBusy, setIsBusy] = useState(false);
   const [scannedPdfs, setScannedPdfs] = useState([]);
+  const [renameTarget, setRenameTarget] = useState(null); // { uri, name }
+  const [renameName, setRenameName] = useState("");
 
   const loadScannedPdfs = async () => {
     try {
@@ -189,6 +194,32 @@ export default function HomeScreen() {
     await Sharing.shareAsync(pdfUri);
   };
 
+  const renamePdf = async () => {
+    if (!renameTarget) return;
+    const trimmed = renameName.trim();
+    if (!trimmed) {
+      Alert.alert("Invalid name", "File name cannot be empty.");
+      return;
+    }
+    const dir = renameTarget.uri.substring(
+      0,
+      renameTarget.uri.lastIndexOf("/") + 1,
+    );
+    const newName = trimmed.endsWith(".pdf") ? trimmed : `${trimmed}.pdf`;
+    const newUri = `${dir}${newName}`;
+    try {
+      await FileSystem.moveAsync({ from: renameTarget.uri, to: newUri });
+      setScannedPdfs((prev) =>
+        prev.map((u) => (u === renameTarget.uri ? newUri : u)),
+      );
+      if (pdfUri === renameTarget.uri) setPdfUri(newUri);
+      setRenameTarget(null);
+    } catch (error) {
+      console.error("Rename failed:", error);
+      Alert.alert("Rename failed", "Could not rename this file.");
+    }
+  };
+
   const deletePdf = async (uri) => {
     try {
       await FileSystem.deleteAsync(uri, { idempotent: true });
@@ -200,31 +231,80 @@ export default function HomeScreen() {
     }
   };
 
-  const openPdf = async (uri) => {
-    try {
-      setPdfUri(uri);
 
-      if (Platform.OS === "android") {
-        const contentUri = await FileSystem.getContentUriAsync(uri);
-        await Linking.openURL(contentUri);
-        return;
-      }
+const openPdf = async (uri) => {
+  try {
+    if (Platform.OS === "android") {
+      const contentUri = await FileSystem.getContentUriAsync(uri);
 
-      await Linking.openURL(uri);
-    } catch (error) {
-      console.error("Open PDF failed:", error);
-      Alert.alert(
-        "Open failed",
-        "Could not open this PDF. You can still use Share PDF.",
-      );
+      await IntentLauncher.startActivityAsync("android.intent.action.VIEW", {
+        data: contentUri,
+        flags: 1, // FLAG_GRANT_READ_URI_PERMISSION
+        type: "application/pdf",
+      });
+
+      return;
     }
-  };
+
+    await Linking.openURL(uri);
+  } catch (error) {
+    console.error("Open PDF failed:", error);
+    Alert.alert(
+      "Open failed",
+      "Could not open this PDF. You can still use Share PDF.",
+    );
+  }
+};
 
   return (
     <SafeAreaView
       className="flex-1 bg-[#0b1220] p-4 gap-3 mb-10"
       edge={["top", "bottom"]}
     >
+      {/* Rename modal */}
+      <Modal
+        visible={renameTarget !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRenameTarget(null)}
+      >
+        <Pressable
+          className="flex-1 bg-[#00000099] items-center justify-center"
+          onPress={() => setRenameTarget(null)}
+        >
+          <Pressable
+            className="w-4/5 rounded-2xl bg-[#111a2e] border border-[#1f2a44] p-5"
+            onPress={() => {}}
+          >
+            <Text className="text-[#dbe5ff] text-base font-semibold mb-3">
+              Rename PDF
+            </Text>
+            <TextInput
+              className="rounded-lg border border-[#2b3b63] bg-[#0f1729] px-3 py-2 text-[#dbe5ff] mb-4"
+              value={renameName}
+              onChangeText={setRenameName}
+              autoFocus
+              selectTextOnFocus
+              placeholder="New file name"
+              placeholderTextColor="#4a5e8a"
+            />
+            <View className="flex-row gap-3">
+              <Pressable
+                className="flex-1 rounded-lg border border-[#2b3b63] py-2 items-center"
+                onPress={() => setRenameTarget(null)}
+              >
+                <Text className="text-[#9fb2df]">Cancel</Text>
+              </Pressable>
+              <Pressable
+                className="flex-1 rounded-lg bg-[#2563eb] py-2 items-center"
+                onPress={renamePdf}
+              >
+                <Text className="text-white font-semibold">Rename</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
       <View className="flex-1 rounded-[14px] overflow-hidden border border-[#1f2a44] bg-[#111a2e] items-center justify-center">
         {photo ? (
           <Image
@@ -254,6 +334,15 @@ export default function HomeScreen() {
                     <Pressable
                       className="flex-1 p-3"
                       onPress={() => openPdf(uri)}
+                      onLongPress={() => {
+                        setRenameName(
+                          uri
+                            .split("/")
+                            .pop()
+                            .replace(/\.pdf$/i, ""),
+                        );
+                        setRenameTarget({ uri });
+                      }}
                     >
                       <Text className="text-[#dbe5ff]" numberOfLines={1}>
                         {uri.split("/").pop()}
